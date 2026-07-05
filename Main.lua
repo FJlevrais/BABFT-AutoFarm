@@ -17,7 +17,7 @@ getgenv().AntiAFK = true -- Enabled by default
 getgenv().AutoBuyLoop = false
 getgenv().SpeedRunMode = false
 getgenv().PlatformVisible = false
-getgenv().PlatformColor = Color3.fromRGB(35, 37, 43) 
+getgenv().PlatformColor = Color3.fromRGB(35, 37, 43) -- Adjusted to a clean dark gray slate
 getgenv().PlatformTexture = false
 getgenv().TargetPlayerName = ""
 
@@ -91,29 +91,6 @@ local function sendWebhook(title, description, color)
     end
 end
 
--- Function to safely apply texture layout to platform
-local function updatePlatformAppearance(part)
-    if not part then return end
-    part.Transparency = getgenv().PlatformVisible and 0 or 1
-    part.Color = getgenv().PlatformColor
-    
-    -- Clear out old textures first
-    for _, child in ipairs(part:GetChildren()) do
-        if child:IsA("Texture") then child:Destroy() end
-    end
-    
-    -- Build fresh texture array if option enabled
-    if getgenv().PlatformTexture then
-        local tex = Instance.new("Texture")
-        tex.Texture = "http://www.roblox.com/asset/?id=6028276531" -- High-contrast grid mapping layout
-        tex.Face = Enum.NormalId.Top
-        tex.StudsPerTileU = 4
-        tex.StudsPerTileV = 4
-        tex.Transparency = getgenv().PlatformVisible and 0 or 0.3 -- Make visible grid even on dark layouts
-        tex.Parent = part
-    end
-end
-
 -- =============================================================================
 -- MAIN TAB CONTENTS
 -- =============================================================================
@@ -159,15 +136,21 @@ local AutoFarmToggle = MainTab:CreateToggle({
 
                 if not getgenv().FarmPart or not getgenv().FarmPart.Parent then
                     local newPart = Instance.new("Part")
-                    newPart.Size = Vector3.new(14, 1, 14)
+                    newPart.Size = Vector3.new(12, 1, 12)
+                    newPart.Transparency = getgenv().PlatformVisible and 0 or 1
+                    newPart.Color = getgenv().PlatformColor
                     newPart.CanCollide = true
                     newPart.Anchored = true
                     newPart.Parent = workspace
+                    
+                    if getgenv().PlatformTexture then
+                        local tex = Instance.new("Texture")
+                        tex.Texture = "rbxassetid://13110397577"
+                        tex.Face = Enum.NormalId.Top
+                        tex.Parent = newPart
+                    end
                     getgenv().FarmPart = newPart
                 end
-                
-                -- Always sync real-time custom platform properties right before iterations run
-                updatePlatformAppearance(getgenv().FarmPart)
 
                 for iteration = 1, 5 do
                     if not getgenv().AF then break end
@@ -319,6 +302,68 @@ local AutoBuyLoopToggle = MainTab:CreateToggle({
    end,
 })
 
+local BuyChestToggle = MainTab:CreateToggle({
+   Name = "Purchase Selected Quantity Once",
+   CurrentValue = false,
+   Flag = "SelectedChestToggleFlag",
+   Callback = function(Value)
+        if Value then
+            local shopFunction = workspace:WaitForChild("ItemBoughtFromShop", 5)
+            if shopFunction then
+                local dataFolder = Players.LocalPlayer:FindFirstChild("Data")
+                if dataFolder and dataFolder:FindFirstChild("Gold") then
+                    local playerGold = dataFolder.Gold.Value
+                    local itemPrice = CHEST_PRICES[getgenv().SelectedChest] or 0
+                    local totalCost = itemPrice * getgenv().ChestQuantity
+                    
+                    if playerGold >= totalCost then
+                        pcall(function() shopFunction:InvokeServer(getgenv().SelectedChest, getgenv().ChestQuantity) end)
+                    end
+                end
+            end
+            task.spawn(function()
+                task.wait(0.1)
+                local toggleObj = Rayfield.Flags["SelectedChestToggleFlag"]
+                if toggleObj then toggleObj:Set(false) end
+            end)
+        end
+   end,
+})
+
+-- =============================================================================
+-- WEBHOOK TAB CONTENTS
+-- =============================================================================
+local WebhookSection = WebhookTab:CreateSection("Discord Integration")
+
+local WebhookInput = WebhookTab:CreateInput({
+   Name = "Discord Webhook URL",
+   PlaceholderText = "Paste URL here...",
+   RemoveTextAfterFocusLost = false,
+   Flag = "WebhookInputFlag",
+   Callback = function(Text)
+        if Text and Text ~= "" then
+            getgenv().WebhookURL = Text
+            saveWebhookConfig(Text)
+        end
+   end,
+})
+
+local TestButton = WebhookTab:CreateButton({
+   Name = "Test Webhook Connection",
+   Callback = function()
+        if getgenv().WebhookURL ~= "" then
+            sendWebhook("🔄 Test Notification", "Your Roblox script has connected to Discord successfully!", 16761095)
+        end
+   end,
+})
+
+if savedWebhook ~= "" then
+    task.spawn(function()
+        task.wait(1)
+        WebhookInput:Set(savedWebhook)
+    end)
+end
+
 -- =============================================================================
 -- UTILITIES TAB CONTENTS
 -- =============================================================================
@@ -375,7 +420,9 @@ local ViewPlatformToggle = UtilTab:CreateToggle({
    Flag = "ViewPlatformToggleFlag",
    Callback = function(Value)
         getgenv().PlatformVisible = Value
-        updatePlatformAppearance(getgenv().FarmPart)
+        if getgenv().FarmPart and getgenv().FarmPart.Parent then
+            getgenv().FarmPart.Transparency = Value and 0 or 1
+        end
    end,
 })
 
@@ -385,7 +432,16 @@ local TexturePlatformToggle = UtilTab:CreateToggle({
    Flag = "TexturePlatformToggleFlag",
    Callback = function(Value)
         getgenv().PlatformTexture = Value
-        updatePlatformAppearance(getgenv().FarmPart)
+        if getgenv().FarmPart and getgenv().FarmPart.Parent then
+            local oldTex = getgenv().FarmPart:FindFirstChildOfClass("Texture")
+            if oldTex then oldTex:Destroy() end
+            if Value then
+                local tex = Instance.new("Texture")
+                tex.Texture = "rbxassetid://13110397577"
+                tex.Face = Enum.NormalId.Top
+                tex.Parent = getgenv().FarmPart
+            end
+        end
    end,
 })
 
@@ -405,12 +461,10 @@ local ColorPlatformDropdown = UtilTab:CreateDropdown({
         elseif choice == "Deep Purple" then getgenv().PlatformColor = Color3.fromRGB(130, 0, 255)
         elseif choice == "Gold" then getgenv().PlatformColor = Color3.fromRGB(255, 200, 0)
         elseif choice == "Pure White" then getgenv().PlatformColor = Color3.fromRGB(255, 255, 255)
-		elseif choice == "Pure Blue" then getgenv().PlatformColor = Color3.fromRGB(0, 0, 255)
         end
-        
         if getgenv().FarmPart and getgenv().FarmPart.Parent then
+            getgenv().FarmPart.Color = getgenv().PlatformColor
             getgenv().FarmPart.Material = choice == "Dark Slate Gray" and Enum.Material.Plastic or Enum.Material.Neon
-            updatePlatformAppearance(getgenv().FarmPart)
         end
    end,
 })
