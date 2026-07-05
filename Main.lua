@@ -11,13 +11,18 @@ getgenv().GoldGoal = 5000
 getgenv().UseGoal = false 
 getgenv().AF = false
 getgenv().TPDelay = 3 
-getgenv().AntiAFK = false
+getgenv().AntiAFK = true -- Enabled by default
+
+-- Feature States
+getgenv().AutoBuyLoop = false
+getgenv().SpeedRunMode = false
+getgenv().PlatformVisible = false
+getgenv().PlatformColor = Color3.fromRGB(35, 37, 43) 
+getgenv().PlatformTexture = false
+getgenv().TargetPlayerName = ""
 
 getgenv().SelectedChest = "Rare Chest"
 getgenv().ChestQuantity = 1
-
-getgenv().SelectedBlock = "Ice Pack"
-getgenv().BlockQuantity = 1
 
 -- Pricing structures 
 local CHEST_PRICES = {
@@ -26,15 +31,6 @@ local CHEST_PRICES = {
     ["Rare Chest"] = 40,
     ["Epic Chest"] = 100,
     ["Legendary Chest"] = 250
-}
-
-local BLOCK_PRICES = {
-    ["Wood Pack"] = 5, ["Fabric Pack"] = 10, ["Hinge"] = 10, ["Ice Pack"] = 15, ["Stone Pack"] = 15,
-    ["Spring"] = 15, ["Plastic Pack"] = 20, ["Piston"] = 20, ["Wheel"] = 25, ["Glass Pack"] = 25,
-    ["Metal Pack"] = 30, ["Servo"] = 40, ["Spikes Pack"] = 40, ["Harpoon"] = 50, ["Legacy Car Wheel"] = 50,
-    ["Fireworks Pack"] = 60, ["Magnet"] = 75, ["Titanium Pack"] = 100, ["Cannons Pack"] = 120, ["Gold Pack"] = 150,
-    ["Pilot Seat"] = 150, ["Neon Pack"] = 200, ["Boat Motor"] = 250, ["Portal"] = 250, ["Shield Gen"] = 300,
-    ["Jetpack"] = 350, ["Turbine"] = 400
 }
 
 -- Function to load saved Webhook URL
@@ -62,8 +58,8 @@ end
 local savedWebhook = loadWebhookConfig()
 
 local Window = Rayfield:CreateWindow({
-   Name = "BABFT AutoFarm",
-   LoadingTitle = "Loading...",
+   Name = "BABFT AutoFarm V2",
+   LoadingTitle = "Loading Advanced Features...",
    LoadingSubtitle = "by FJlevrais",
    ConfigurationSaving = { Enabled = false },
    Discord = { Enabled = false, Invite = "", RememberJoins = true },
@@ -95,6 +91,29 @@ local function sendWebhook(title, description, color)
     end
 end
 
+-- Function to safely apply texture layout to platform
+local function updatePlatformAppearance(part)
+    if not part then return end
+    part.Transparency = getgenv().PlatformVisible and 0 or 1
+    part.Color = getgenv().PlatformColor
+    
+    -- Clear out old textures first
+    for _, child in ipairs(part:GetChildren()) do
+        if child:IsA("Texture") then child:Destroy() end
+    end
+    
+    -- Build fresh texture array if option enabled
+    if getgenv().PlatformTexture then
+        local tex = Instance.new("Texture")
+        tex.Texture = "http://www.roblox.com/asset/?id=6028276531" -- High-contrast grid mapping layout
+        tex.Face = Enum.NormalId.Top
+        tex.StudsPerTileU = 4
+        tex.StudsPerTileV = 4
+        tex.Transparency = getgenv().PlatformVisible and 0 or 0.3 -- Make visible grid even on dark layouts
+        tex.Parent = part
+    end
+end
+
 -- =============================================================================
 -- MAIN TAB CONTENTS
 -- =============================================================================
@@ -107,25 +126,20 @@ local AutoFarmToggle = MainTab:CreateToggle({
    Callback = function(Value)
         getgenv().AF = Value
         local player = Players.LocalPlayer
-        local boatStages = workspace:FindFirstChild("BoatStages")
-        local claimGoldRemote = workspace:FindFirstChild("ClaimRiverResultsGold")
 
         if not getgenv().FarmPart then getgenv().FarmPart = nil end
 
         local function startAutoFarm()
             while getgenv().AF do
+                local boatStages = workspace:FindFirstChild("BoatStages")
+                local claimGoldRemote = workspace:FindFirstChild("ClaimRiverResultsGold")
+
                 if getgenv().UseGoal then
                     local dataFolder = player:FindFirstChild("Data")
                     if dataFolder and dataFolder:FindFirstChild("Gold") then
                         local currentGold = dataFolder.Gold.Value
                         if currentGold >= getgenv().GoldGoal then
                             getgenv().AF = false
-                            if getgenv().WebhookURL ~= "" and string.match(getgenv().WebhookURL, "discord.com/api/webhooks") then
-                                task.spawn(function()
-                                    sendWebhook("🎯 Gold Goal Reached!", "**Player:** " .. player.Name .. "\n**Target Goal:** " .. tostring(getgenv().GoldGoal) .. " Gold\n**Current Balance:** " .. tostring(currentGold) .. " Gold\n*Auto Farm has automatically paused.*", 65280)
-                                end)
-                            end
-                            Rayfield:Notify({ Title = "Goal Reached", Content = "Target gold milestone hit! Auto-farm paused.", Duration = 5, Image = 4483362458 })
                             break
                         end
                     end
@@ -135,26 +149,53 @@ local AutoFarmToggle = MainTab:CreateToggle({
                 local humanoidRootPart = character:WaitForChild("HumanoidRootPart", 5)
                 if not humanoidRootPart then task.wait(0.5) continue end
 
+                if getgenv().SpeedRunMode then
+                    for _, part in ipairs(character:GetChildren()) do
+                        if part:IsA("BasePart") then
+                            part.Massless = true
+                        end
+                    end
+                end
+
                 if not getgenv().FarmPart or not getgenv().FarmPart.Parent then
                     local newPart = Instance.new("Part")
-                    newPart.Size = Vector3.new(10, 1, 10)
-                    newPart.Transparency = 1
+                    newPart.Size = Vector3.new(14, 1, 14)
                     newPart.CanCollide = true
                     newPart.Anchored = true
                     newPart.Parent = workspace
                     getgenv().FarmPart = newPart
                 end
+                
+                -- Always sync real-time custom platform properties right before iterations run
+                updatePlatformAppearance(getgenv().FarmPart)
 
                 for iteration = 1, 5 do
                     if not getgenv().AF then break end
+                    if not humanoidRootPart or not humanoidRootPart.Parent then break end
+
+                    local dynamicWait = getgenv().SpeedRunMode and 3 or getgenv().TPDelay
+
                     if iteration == 5 then
-                        if boatStages and boatStages:FindFirstChild("NormalStages") then
-                            firetouchinterest(humanoidRootPart, boatStages.NormalStages.TheEnd.GoldenChest.Trigger, 0)
+                        if boatStages and boatStages:FindFirstChild("NormalStages") and boatStages.NormalStages:FindFirstChild("TheEnd") then
+                            local goldenChest = boatStages.NormalStages.TheEnd:FindFirstChild("GoldenChest")
+                            local trigger = goldenChest and goldenChest:FindFirstChild("Trigger")
+                            
+                            if trigger then
+                                humanoidRootPart.CFrame = trigger.CFrame + Vector3.new(0, 2, 0)
+                                task.wait(0.1)
+                                firetouchinterest(humanoidRootPart, trigger, 0)
+                                task.wait(0.1)
+                                firetouchinterest(humanoidRootPart, trigger, 1)
+                            else
+                                humanoidRootPart.CFrame = CFrame.new(-51, 65, 984 + (iteration - 1) * 770)
+                            end
+                        else
+                            humanoidRootPart.CFrame = CFrame.new(-51, 65, 984 + (iteration - 1) * 770)
                         end
+                        
                         if claimGoldRemote then
-                            task.delay(0.5, function() claimGoldRemote:FireServer() end)
+                            task.delay(0.2, function() if claimGoldRemote.Parent then claimGoldRemote:FireServer() end end)
                         end
-                        humanoidRootPart.CFrame = CFrame.new(-51, 65, 984 + (iteration - 1) * 770)
                     else
                         if iteration == 1 then
                             humanoidRootPart.CFrame = CFrame.new(160.16104125976562, 29.595888137817383, 973.813720703125)
@@ -162,12 +203,16 @@ local AutoFarmToggle = MainTab:CreateToggle({
                             humanoidRootPart.CFrame = CFrame.new(-51, 65, 984 + (iteration - 1) * 770)
                         end
                     end
+                    
                     if getgenv().FarmPart and getgenv().FarmPart.Parent then
                         getgenv().FarmPart.Position = humanoidRootPart.Position - Vector3.new(0, 2, 0)
                     end
-                    task.wait(getgenv().TPDelay)
-                    if iteration == 1 then task.wait(getgenv().TPDelay * 0.5) end
-                    if iteration ~= 4 and claimGoldRemote then claimGoldRemote:FireServer() end
+                    
+                    task.wait(dynamicWait)
+                    if iteration == 1 then task.wait(dynamicWait * 0.5) end
+                    if iteration ~= 4 and claimGoldRemote and claimGoldRemote.Parent then 
+                        claimGoldRemote:FireServer() 
+                    end
                 end
                 task.wait(0.5)
             end
@@ -179,12 +224,26 @@ local AutoFarmToggle = MainTab:CreateToggle({
 
 local DelaySlider = MainTab:CreateSlider({
    Name = "Stage Wait Time (Seconds)",
-   Range = {1, 10},
+   Range = {3, 10},
    Increment = 1,
    Suffix = "Sec",
    CurrentValue = 3,
    Flag = "StageWaitTimeSliderFlag",
    Callback = function(Value) getgenv().TPDelay = Value end,
+})
+
+local AdvancedSection = MainTab:CreateSection("Advanced Optimizations")
+
+local SpeedRunToggle = MainTab:CreateToggle({
+   Name = "Speed Run Mode / Max Optimization",
+   CurrentValue = false,
+   Flag = "SpeedRunToggleFlag",
+   Callback = function(Value)
+        getgenv().SpeedRunMode = Value
+        if Value then
+            Rayfield:Notify({ Title = "Speedrun Active", Content = "Wait delay clamped to 3s. Physics optimizations enabled.", Duration = 3 })
+        end
+   end,
 })
 
 local MainSectionGoal = MainTab:CreateSection("Target Settings")
@@ -196,10 +255,7 @@ local GoldGoalInput = MainTab:CreateInput({
    Flag = "GoldGoalInputFlag",
    Callback = function(Text)
         local num = tonumber(Text)
-        if num then
-            getgenv().GoldGoal = num
-            Rayfield:Notify({ Title = "Goal Updated", Content = "Target set to " .. tostring(num) .. " Gold.", Duration = 2, Image = 4483362458 })
-        end
+        if num then getgenv().GoldGoal = num end
    end,
 })
 
@@ -207,7 +263,7 @@ local GoalToggle = MainTab:CreateToggle({
    Name = "Enable Gold Goal Check",
    CurrentValue = false,
    Flag = "EnableGoalToggleFlag",
-   Callback = function(Value) getgenv().UseGoal = Value end,
+   Callback = function(Value) getgenv().UseGoal = Value end
 })
 
 -- =============================================================================
@@ -222,7 +278,7 @@ local ChestDropdown = MainTab:CreateDropdown({
    MultipleOptions = false,
    Flag = "ChestDropdownFlag",
    Callback = function(Option) getgenv().SelectedChest = Option[1] end,
-})
+ })
 
 local ChestQuantitySlider = MainTab:CreateSlider({
    Name = "Chest Purchase Quantity",
@@ -234,162 +290,34 @@ local ChestQuantitySlider = MainTab:CreateSlider({
    Callback = function(Value) getgenv().ChestQuantity = Value end,
 })
 
-local BuyChestToggle = MainTab:CreateToggle({
-   Name = "Purchase Selected Quantity (Chests)",
+local AutoBuyLoopToggle = MainTab:CreateToggle({
+   Name = "Auto-Buy Chests Loop (Continuous)",
    CurrentValue = false,
-   Flag = "SelectedChestToggleFlag",
+   Flag = "AutoBuyLoopToggleFlag",
    Callback = function(Value)
+        getgenv().AutoBuyLoop = Value
         if Value then
-            local shopFunction = workspace:WaitForChild("ItemBoughtFromShop", 5)
-            if shopFunction then
-                local dataFolder = Players.LocalPlayer:FindFirstChild("Data")
-                if dataFolder and dataFolder:FindFirstChild("Gold") then
-                    local playerGold = dataFolder.Gold.Value
-                    local itemPrice = CHEST_PRICES[getgenv().SelectedChest] or 0
-                    local totalCost = itemPrice * getgenv().ChestQuantity
-                    
-                    if playerGold >= totalCost then
-                        pcall(function() 
-                            shopFunction:InvokeServer(getgenv().SelectedChest, getgenv().ChestQuantity) 
-                        end)
-                        Rayfield:Notify({
-                            Title = "Purchase Completed",
-                            Content = "Successfully ordered " .. tostring(getgenv().ChestQuantity) .. "x " .. getgenv().SelectedChest,
-                            Duration = 3,
-                            Image = 4483362458
-                        })
-                    else
-                        local maxAffordable = math.floor(playerGold / itemPrice)
-                        Rayfield:Notify({
-                            Title = "Too Expensive!",
-                            Content = "Need " .. tostring(totalCost) .. " Gold. Max you can buy: " .. tostring(maxAffordable),
-                            Duration = 4,
-                            Image = 4483362458
-                        })
-                    end
-                end
-            end
             task.spawn(function()
-                task.wait(0.1)
-                local toggleObj = Rayfield.Flags["SelectedChestToggleFlag"]
-                if toggleObj then toggleObj:Set(false) end
+                while getgenv().AutoBuyLoop do
+                    local shopFunction = workspace:FindFirstChild("ItemBoughtFromShop")
+                    local dataFolder = Players.LocalPlayer:FindFirstChild("Data")
+                    if shopFunction and dataFolder and dataFolder:FindFirstChild("Gold") then
+                        local currentGold = dataFolder.Gold.Value
+                        local itemPrice = CHEST_PRICES[getgenv().SelectedChest] or 0
+                        local totalCost = itemPrice * getgenv().ChestQuantity
+                        
+                        if currentGold >= totalCost and totalCost > 0 then
+                            pcall(function() 
+                                shopFunction:InvokeServer(getgenv().SelectedChest, getgenv().ChestQuantity) 
+                            end)
+                        end
+                    end
+                    task.wait(2)
+                end
             end)
         end
    end,
 })
-
--- =============================================================================
--- AUTO SHOP BLOCKS (RUNS IDENTICAL TO THE CHEST LOOP FUNCTION)
--- =============================================================================
-local AutoBuyBlocksSection = MainTab:CreateSection("Auto Buy Shop Items & Blocks")
-
-local BlockDropdown = MainTab:CreateDropdown({
-   Name = "Select Shop Item / Block Pack",
-   Options = {
-       "Wood Pack", "Fabric Pack", "Hinge", "Ice Pack", "Stone Pack",
-       "Spring", "Plastic Pack", "Piston", "Wheel", "Glass Pack",
-       "Metal Pack", "Servo", "Spikes Pack", "Harpoon", "Legacy Car Wheel",
-       "Fireworks Pack", "Magnet", "Titanium Pack", "Cannons Pack", "Gold Pack",
-       "Pilot Seat", "Neon Pack", "Boat Motor", "Portal", "Shield Gen",
-       "Jetpack", "Turbine"
-   },
-   CurrentOption = {"Ice Pack"},
-   MultipleOptions = false,
-   Flag = "BlockDropdownFlag",
-   Callback = function(Option) getgenv().SelectedBlock = Option[1] end,
-})
-
-local BlockQuantitySlider = MainTab:CreateSlider({
-   Name = "Item Purchase Quantity",
-   Range = {1, 100},
-   Increment = 1,
-   Suffix = "Packs",
-   CurrentValue = 1,
-   Flag = "BlockQuantitySliderFlag",
-   Callback = function(Value) getgenv().BlockQuantity = Value end,
-})
-
-local BuyBlockToggle = MainTab:CreateToggle({
-   Name = "Purchase Selected Quantity (Items)",
-   CurrentValue = false,
-   Flag = "SelectedBlockToggleFlag",
-   Callback = function(Value)
-        if Value then
-            local shopFunction = workspace:WaitForChild("ItemBoughtFromShop", 5)
-            if shopFunction then
-                local dataFolder = Players.LocalPlayer:FindFirstChild("Data")
-                if dataFolder and dataFolder:FindFirstChild("Gold") then
-                    local playerGold = dataFolder.Gold.Value
-                    local itemPrice = BLOCK_PRICES[getgenv().SelectedBlock] or 0
-                    local totalCost = itemPrice * getgenv().BlockQuantity
-                    
-                    if playerGold >= totalCost then
-                        pcall(function() 
-                            shopFunction:InvokeServer(getgenv().SelectedBlock, getgenv().BlockQuantity) 
-                        end)
-                        Rayfield:Notify({
-                            Title = "Purchase Completed",
-                            Content = "Successfully ordered " .. tostring(getgenv().BlockQuantity) .. "x " .. getgenv().SelectedBlock,
-                            Duration = 3,
-                            Image = 4483362458
-                        })
-                    else
-                        local maxAffordable = math.floor(playerGold / itemPrice)
-                        Rayfield:Notify({
-                            Title = "Too Expensive!",
-                            Content = "Need " .. tostring(totalCost) .. " Gold. Max you can buy: " .. tostring(maxAffordable),
-                            Duration = 4,
-                            Image = 4483362458
-                        })
-                    end
-                end
-            end
-            task.spawn(function()
-                task.wait(0.1)
-                local toggleObj = Rayfield.Flags["SelectedBlockToggleFlag"]
-                if toggleObj then toggleObj:Set(false) end
-            end)
-        end
-   end,
-})
-
--- =============================================================================
--- WEBHOOK TAB CONTENTS
--- =============================================================================
-local WebhookSection = WebhookTab:CreateSection("Discord Integration")
-
-local WebhookInput = WebhookTab:CreateInput({
-   Name = "Discord Webhook URL",
-   PlaceholderText = "Paste URL here...",
-   RemoveTextAfterFocusLost = false,
-   Flag = "WebhookInputFlag",
-   Callback = function(Text)
-        if Text and Text ~= "" then
-            getgenv().WebhookURL = Text
-            saveWebhookConfig(Text)
-            Rayfield:Notify({ Title = "Config Saved", Content = "Webhook saved into WebhookConfig.json!", Duration = 2, Image = 4483362458 })
-        end
-   end,
-})
-
-local TestButton = WebhookTab:CreateButton({
-   Name = "Test Webhook Connection",
-   Callback = function()
-        if getgenv().WebhookURL ~= "" then
-            sendWebhook("🔄 Test Notification", "Your Roblox script has connected to Discord successfully!", 16761095)
-            Rayfield:Notify({ Title = "Webhook Sent", Content = "Check your Discord server for the test message.", Duration = 3, Image = 4483362458 })
-        else
-            Rayfield:Notify({ Title = "Error", Content = "Please paste a valid webhook URL first!", Duration = 3, Image = 4483362458 })
-        end
-   end,
-})
-
-if savedWebhook ~= "" then
-    task.spawn(function()
-        task.wait(1)
-        WebhookInput:Set(savedWebhook)
-    end)
-end
 
 -- =============================================================================
 -- UTILITIES TAB CONTENTS
@@ -409,16 +337,81 @@ local SpeedSlider = UtilTab:CreateSlider({
    end,
 })
 
-local JumpSlider = UtilTab:CreateSlider({
-   Name = "JumpPower",
-   Range = {50, 200},
-   Increment = 1,
-   Suffix = "Power",
-   CurrentValue = 50,
-   Flag = "JumpPowerSliderFlag",
+local AntiGriefSection = UtilTab:CreateSection("Player Teleports")
+
+local PlayerTargetInput = UtilTab:CreateInput({
+   Name = "Target Player Name",
+   PlaceholderText = "Enter user...",
+   RemoveTextAfterFocusLost = false,
+   Flag = "TargetPlayerInputFlag",
+   Callback = function(Text)
+        getgenv().TargetPlayerName = Text
+   end,
+})
+
+local TeleportToPlayerButton = UtilTab:CreateButton({
+   Name = "Teleport to Target Player",
+   Callback = function()
+        if getgenv().TargetPlayerName == "" then return end
+        for _, p in ipairs(Players:GetPlayers()) do
+            if string.find(string.lower(p.Name), string.lower(getgenv().TargetPlayerName)) or string.find(string.lower(p.DisplayName), string.lower(getgenv().TargetPlayerName)) then
+                local myChar = Players.LocalPlayer.Character
+                local targetChar = p.Character
+                if myChar and targetChar and targetChar:FindFirstChild("HumanoidRootPart") and myChar:FindFirstChild("HumanoidRootPart") then
+                    myChar.HumanoidRootPart.CFrame = targetChar.HumanoidRootPart.CFrame + Vector3.new(0, 3, 0)
+                    Rayfield:Notify({ Title = "Teleported", Content = "Moved to " .. p.Name, Duration = 2 })
+                    break
+                end
+            end
+        end
+   end,
+})
+
+local CustomPlatformSection = UtilTab:CreateSection("Custom Platform Controls")
+
+local ViewPlatformToggle = UtilTab:CreateToggle({
+   Name = "Make Platform Visible",
+   CurrentValue = false,
+   Flag = "ViewPlatformToggleFlag",
    Callback = function(Value)
-        local char = Players.LocalPlayer.Character
-        if char and char:FindFirstChild("Humanoid") then char.Humanoid.JumpPower = Value end
+        getgenv().PlatformVisible = Value
+        updatePlatformAppearance(getgenv().FarmPart)
+   end,
+})
+
+local TexturePlatformToggle = UtilTab:CreateToggle({
+   Name = "Apply Grid Texture to Platform",
+   CurrentValue = false,
+   Flag = "TexturePlatformToggleFlag",
+   Callback = function(Value)
+        getgenv().PlatformTexture = Value
+        updatePlatformAppearance(getgenv().FarmPart)
+   end,
+})
+
+local ColorPlatformDropdown = UtilTab:CreateDropdown({
+   Name = "Platform Neon Tint Color",
+   Options = {"Dark Slate Gray", "Vibrant Cyan", "Lime Green", "Electric Pink", "Crimson Red", "Deep Purple", "Gold", "Pure White"},
+   CurrentOption = {"Dark Slate Gray"},
+   MultipleOptions = false,
+   Flag = "ColorPlatformDropdownFlag",
+   Callback = function(Option)
+        local choice = Option[1]
+        if choice == "Dark Slate Gray" then getgenv().PlatformColor = Color3.fromRGB(35, 37, 43)
+        elseif choice == "Vibrant Cyan" then getgenv().PlatformColor = Color3.fromRGB(0, 230, 255)
+        elseif choice == "Lime Green" then getgenv().PlatformColor = Color3.fromRGB(50, 255, 50)
+        elseif choice == "Electric Pink" then getgenv().PlatformColor = Color3.fromRGB(255, 20, 147)
+        elseif choice == "Crimson Red" then getgenv().PlatformColor = Color3.fromRGB(200, 0, 0)
+        elseif choice == "Deep Purple" then getgenv().PlatformColor = Color3.fromRGB(130, 0, 255)
+        elseif choice == "Gold" then getgenv().PlatformColor = Color3.fromRGB(255, 200, 0)
+        elseif choice == "Pure White" then getgenv().PlatformColor = Color3.fromRGB(255, 255, 255)
+		elseif choice == "Pure Blue" then getgenv().PlatformColor = Color3.fromRGB(0, 0, 255)
+        end
+        
+        if getgenv().FarmPart and getgenv().FarmPart.Parent then
+            getgenv().FarmPart.Material = choice == "Dark Slate Gray" and Enum.Material.Plastic or Enum.Material.Neon
+            updatePlatformAppearance(getgenv().FarmPart)
+        end
    end,
 })
 
@@ -429,7 +422,6 @@ local RejoinButton = UtilTab:CreateButton({
    Callback = function()
         local ts = game:GetService("TeleportService")
         local p = Players.LocalPlayer
-        sendWebhook("🚪 Player Rejoining", "**Player:** " .. p.Name .. " is reconnecting to the server.", 16711680)
         if #Players:GetPlayers() <= 1 then ts:Teleport(game.PlaceId, p) else ts:TeleportToPlaceInstance(game.PlaceId, game.JobId, p) end
    end,
 })
@@ -438,12 +430,9 @@ local AntiAFKSection = UtilTab:CreateSection("Anti-Disconnect Protection")
 
 local AntiAFKToggle = UtilTab:CreateToggle({
    Name = "Enable Anti-AFK Disconnect",
-   CurrentValue = false,
+   CurrentValue = true,
    Flag = "AntiAFKToggleFlag",
-   Callback = function(Value)
-        getgenv().AntiAFK = Value
-        if Value then Rayfield:Notify({ Title = "Anti-AFK Active", Content = "Disconnection protection is now operational.", Duration = 2, Image = 4483362458 }) end
-   end,
+   Callback = function(Value) getgenv().AntiAFK = Value end,
 })
 
 task.spawn(function()
@@ -460,13 +449,12 @@ local CleanButton = UtilTab:CreateButton({
    Name = "Emergency Clean Platforms",
    Callback = function()
         if getgenv().FarmPart then getgenv().FarmPart:Destroy() getgenv().FarmPart = nil end
-        Rayfield:Notify({ Title = "Clean Complete", Content = "All isolated farm components purged from workspace.", Duration = 2, Image = 4483362458 })
    end,
 })
 
 Rayfield:Notify({
    Title = "Script Loaded Successfully",
-   Content = "All features modified by FJlevrais.",
+   Content = "All advanced systems active.",
    Duration = 4,
    Image = 4483362458,
 })
